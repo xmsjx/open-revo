@@ -297,6 +297,8 @@ pub fn run_widget_standalone(plugin_id: &str) {
 
     // Bind universal hardware microkernel callbacks (Raw EC, Fan Boost, Power Mode, Battery Health)
     bind_openrevo_hardware_callbacks(&instance);
+    // dGPU silence plugin callbacks (gpu_refresh / gpu_action)
+    bind_dgpu_silence_callbacks(&instance, &plugin_dir);
 
     // Parse window configuration from manifest.json
     let (always_on_top, decorations, transparent, skip_taskbar, manifest_click_through) = if let Ok(content) = std::fs::read_to_string(&manifest_path) {
@@ -501,6 +503,8 @@ pub fn run_widget_embedded(plugin_id: &str, parent_hwnd_raw: isize, rect: (i32, 
 
     // Bind universal hardware microkernel callbacks (Raw EC, Fan Boost, Power Mode, Battery Health)
     bind_openrevo_hardware_callbacks(&instance);
+    // dGPU silence plugin callbacks (gpu_refresh / gpu_action)
+    bind_dgpu_silence_callbacks(&instance, &plugin_dir);
 
     // Show instance first to trigger Winit window creation
     let _ = instance.show();
@@ -602,6 +606,215 @@ use openrevo_core::system::raw_gateway::{
 /// Binds universal hardware control and raw EC communication callbacks onto a Slint component instance.
 /// This allows declarative `.slint` plugins (both standalone widgets and embedded tabs) to interact
 /// directly with OpenRevo's hardware microkernel without requiring WebView2 or Tauri IPC.
+// ============================================================================
+// 独显静默插件支持（dGPU silence）
+// ----------------------------------------------------------------------------
+// 给 Slint 插件导出两个回调和一组属性，插件即可实现「静默 / 强制静默 / 恢复」：
+//   callback gpu_refresh()      -> 读型号、模式、占用，写入 gpu_* 属性
+//   callback gpu_action(int)    -> 0=静默 1=强制静默 2=恢复，提权调用插件自带脚本
+// 属性：gpu_model / gpu_mode / gpu_active / gpu_occupants / busy
+//
+// 插件目录下需要 tools/dgpu-tool.ps1（Action 与 -Action 参数一一对应）。
+// ============================================================================
+
+#[derive(Clone, Debug, Default)]
+struct DgpuStatus {
+    model: String,
+    mode: String,
+    active: bool,
+    occupants: String,
+}
+
+#[cfg(target_os = "windows")]
+fn nvidia_smi_path() -> Option<PathBuf> {
+    let mut cands: Vec<PathBuf> = Vec::new();
+    if let Ok(sysroot) = std::env::var("SystemRoot") {
+        cands.push(PathBuf::from(sysroot).join("System32").join("nvidia-smi.exe"));
+    }
+    cands.push(PathBuf::from(r"C:\Program Files\NVIDIA Corporation\NVSMI\nvidia-smi.exe"));
+    cands.into_iter().find(|p| p.exists())
+}
+
+#[cfg(target_os = "windows")]
+fn run_capture(exe: &Path, args: &[&str]) -> Option<String> {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let out = std::process::Command::new(exe)
+        .args(args)
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    String::from_utf8(out.stdout).ok()
+}
+
+fn probe_dgpu_state() -> DgpuStatus {
+    let mut st = DgpuStatus {
+        model: "未检测到独立显卡".to_string(),
+        mode: "unknown".to_string(),
+        active: false,
+        occupants: String::new(),
+    };
+
+    #[cfg(target_os = "windows")]
+    {
+        if let Some(smi) = nvidia_smi_path() {
+            if let Some(name) = run_capture(&smi, &["--query-gpu=name", "--format=csv,noheader"]) {
+                if let Some(first) = name.lines().next() {
+                    let first = first.trim();
+                    if !first.is_empty() {
+                        st.model = first.to_string();
+                    }
+                }
+            }
+
+            if let Some(apps) = run_capture(
+                &smi,
+                &["--query-compute-apps=pid,process_name", "--format=csv,noheader"],
+            ) {
+                let lines: Vec<String> = apps
+                    .lines()
+                    .map(|l| l.trim().to_string())
+                    .filter(|l| !l.is_empty())
+                    .collect();
+                st.occupants = lines.join("\n");
+            }
+
+            let util = run_capture(
+                &smi,
+                &["--query-gpu=utilization.gpu", "--format=csv,noheader,nounits"],
+            )
+            .and_then(|v| v.lines().next().map(|l| l.trim().to_string()))
+            .and_then(|v| v.parse::<u32>().ok())
+            .unwrap_or(0);
+
+            st.active = !st.occupants.is_empty() || util > 0;
+        }
+    }
+
+    // 模式：优先用 core 已有的读取（无权限时返回 unknown，正好——不阻塞界面）
+    let mode = openrevo_core::driver::uefi_nvram::read_gpu_mode();
+    st.mode = match mode.current_mode.as_str() {
+        "dgpu" => "direct".to_string(),
+        "igpu" => "igpu".to_string(),
+        "hybrid" => "hybrid".to_string(),
+        _ => "unknown".to_string(),
+    };
+
+    st
+}
+
+#[cfg(target_os = "windows")]
+fn spawn_plugin_tool(script: &Path, action: &str) {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+    let script_quoted = script.to_string_lossy().replace('\'', "''");
+    let inner = format!(
+        "Start-Process -FilePath 'powershell.exe' -Verb RunAs -WindowStyle Hidden -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-File','{}','-Action','{}','-Yes')",
+        script_quoted, action
+    );
+
+    let _ = std::process::Command::new("powershell.exe")
+        .args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", &inner])
+        .creation_flags(CREATE_NO_WINDOW)
+        .spawn();
+}
+
+#[cfg(not(target_os = "windows"))]
+fn spawn_plugin_tool(_script: &Path, _action: &str) {}
+
+/// 给 Slint 插件绑定 dGPU 静默相关回调。需要在 bind_openrevo_hardware_callbacks 之后调用。
+pub fn bind_dgpu_silence_callbacks(
+    instance: &slint_interpreter::ComponentInstance,
+    plugin_dir: &Path,
+) {
+    // ---------- gpu_refresh ----------
+    let weak_refresh = instance.as_weak();
+    let _ = instance.set_callback(
+        "gpu_refresh",
+        move |_args: &[slint_interpreter::Value]| -> slint_interpreter::Value {
+            let weak = weak_refresh.clone();
+            std::thread::spawn(move || {
+                let st = probe_dgpu_state();
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(inst) = weak.upgrade() {
+                        let _ = inst.set_property(
+                            "gpu_model",
+                            slint_interpreter::Value::String(st.model.as_str().into()),
+                        );
+                        let _ = inst.set_property(
+                            "gpu_mode",
+                            slint_interpreter::Value::String(st.mode.as_str().into()),
+                        );
+                        let _ = inst.set_property(
+                            "gpu_active",
+                            slint_interpreter::Value::Bool(st.active),
+                        );
+                        let _ = inst.set_property(
+                            "gpu_occupants",
+                            slint_interpreter::Value::String(st.occupants.as_str().into()),
+                        );
+                        let _ = inst.set_property("busy", slint_interpreter::Value::Bool(false));
+                    }
+                });
+            });
+            slint_interpreter::Value::Bool(true)
+        },
+    );
+
+    // ---------- gpu_action ----------
+    let dir = plugin_dir.to_path_buf();
+    let weak_action = instance.as_weak();
+    let _ = instance.set_callback(
+        "gpu_action",
+        move |args: &[slint_interpreter::Value]| -> slint_interpreter::Value {
+            let action: i32 = args
+                .first()
+                .and_then(|v| v.clone().try_into().ok())
+                .unwrap_or(0);
+            // 白名单：只允许三个动作，不接受外部拼接
+            let action_name = match action {
+                1 => "ForceSilence",
+                2 => "Restore",
+                _ => "Silence",
+            };
+
+            let script = dir.join("tools").join("dgpu-tool.ps1");
+            if !script.exists() {
+                eprintln!("[dGPU] tool script not found: {:?}", script);
+                return slint_interpreter::Value::Bool(false);
+            }
+
+            if let Some(inst) = weak_action.upgrade() {
+                let _ = inst.set_property("busy", slint_interpreter::Value::Bool(true));
+                let _ = inst.set_property(
+                    "status_text",
+                    slint_interpreter::Value::String(format!("正在执行 {} …", action_name).as_str().into()),
+                );
+            }
+
+            spawn_plugin_tool(&script, action_name);
+
+            // 提权脚本是异步的：6 秒后复位 busy 并刷新一次状态
+            let weak_later = weak_action.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_secs(6));
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(inst) = weak_later.upgrade() {
+                        let _ = inst.set_property("busy", slint_interpreter::Value::Bool(false));
+                        let _ = inst.invoke("gpu_refresh", &[]);
+                    }
+                });
+            });
+
+            slint_interpreter::Value::Bool(true)
+        },
+    );
+}
+
 pub fn bind_openrevo_hardware_callbacks(instance: &slint_interpreter::ComponentInstance) {
     // 1. raw_ec_read: (addr: int) -> int OR (protocol: string, addr: int) -> int
     let _ = instance.set_callback("raw_ec_read", move |args: &[slint_interpreter::Value]| -> slint_interpreter::Value {
