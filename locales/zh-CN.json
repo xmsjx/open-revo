@@ -550,6 +550,8 @@
     "flow_speed": "流动速度",
     "ambient_color_label": "氛围主色调:",
     "custom_color_label": "定制主色调:",
+    "single_zone_breath_colors": "呼吸颜色：",
+    "single_zone_cycle_colors": "轮换六色：",
     "direction_label": "运行流向方向:",
     "brightness_level": "亮度等级",
     "level_1_dim": "1档 (弱光)",

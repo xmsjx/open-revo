@@ -550,6 +550,8 @@
     "flow_speed": "Скорость движения",
     "ambient_color_label": "Основной цвет фоновой подсветки:",
     "custom_color_label": "Пользовательский основной цвет:",
+    "single_zone_breath_colors": "Цвета дыхания:",
+    "single_zone_cycle_colors": "Цвета смены:",
     "direction_label": "Направление движения:",
     "brightness_level": "Уровень яркости",
     "level_1_dim": "1 ступ. (слабая)",

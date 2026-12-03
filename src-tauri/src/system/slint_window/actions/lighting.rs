@@ -180,6 +180,25 @@ pub fn handle(action: &str, val: &serde_json::Value, app: Option<&AppHandle>) ->
             let mut cfg = crate::system::config::load_config();
             cfg.kb_cycle_colors = colors.iter().map(|[r, g, b]| format!("#{:02X}{:02X}{:02X}", r, g, b)).collect();
             crate::system::config::save_config(&cfg);
+            let st = global_lm.state.lock().clone();
+            if st.kb_enabled && st.kb_effect == 4 {
+                let _ = crate::commands::lighting_cmd::apply_keyboard_lighting_internal(
+                    app,
+                    true,
+                    4,
+                    st.kb_brightness,
+                    st.kb_speed,
+                    st.kb_direction,
+                    st.kb_color.clone(),
+                    Some("hardware".to_string()),
+                    Some(st.kb_fps),
+                    None,
+                    None,
+                    None,
+                    None,
+                    &global_lm,
+                );
+            }
             super::super::sync::sync_slint_cycle_palette();
             true
         }

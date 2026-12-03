@@ -192,9 +192,6 @@ export component KeyboardLightingView inherits Rectangle {
             custom_reactive <=> root.custom_reactive;
             kb_color_hex <=> root.kb_color_hex;
             kb_color <=> root.kb_color;
-            kb_cycle_colors <=> root.kb_cycle_colors;
-            set_kb_cycle_color(i, c) => { root.set_kb_cycle_color(i, c); }
-            reset_kb_cycle_colors => { root.reset_kb_cycle_colors(); }
             request_kb_cycle_colors => { root.request_kb_cycle_colors(); }
             custom_is_marquee <=> root.custom_is_marquee;
             custom_marquee_text <=> root.custom_marquee_text;
@@ -204,7 +201,6 @@ export component KeyboardLightingView inherits Rectangle {
             custom_default_reactive: root.custom_default_reactive;
             custom_default_color_hex: root.custom_default_color_hex;
             select_effect(eff) => { root.select_effect(eff); }
-            pick_color(hex, c) => { root.change_color(hex, c); }
             select_custom_script_id(id) => { root.select_custom_script_id(id); }
             refresh_custom_scripts() => { root.refresh_custom_scripts(); }
             view_custom_script_source(fn) => { root.view_custom_script_source(fn); }
@@ -296,16 +292,22 @@ export component KeyboardLightingView inherits Rectangle {
             change_speed(s) => { root.change_speed(s); }
         }
 
-        // 5. Color Palette Row (Hardware / Streamer)
-        if !root.is_single_color
-            && (root.is_single_zone || root.is_four_zone || root.kb_engine != 2)
-            && !(root.is_single_zone && (root.kb_effect == 3 || root.kb_effect == 4)) : ColorPaletteRow {
+        // 5. Unified Color Palette Row: static=8 presets, breath=4 EC colors, rotation=6 editable slots.
+        if !root.is_single_color && (root.is_single_zone || root.is_four_zone || root.kb_engine != 2) : ColorPaletteRow {
             active_color_hex <=> root.kb_color_hex;
             active_color <=> root.kb_color;
-            label_text: AppI18n.tr(AppI18n.rev, "lighting.custom_color_label");
-            color_selected(hex, c) => {
-                root.change_color(hex, c);
-            }
+            palette_mode: root.is_single_zone && root.kb_effect == 3 ? 1 : (root.is_single_zone && root.kb_effect == 4 ? 2 : 0);
+            label_text: root.is_single_zone && root.kb_effect == 3
+                ? AppI18n.tr(AppI18n.rev, "lighting.single_zone_breath_colors")
+                : (root.is_single_zone && root.kb_effect == 4
+                    ? AppI18n.tr(AppI18n.rev, "lighting.single_zone_cycle_colors")
+                    : AppI18n.tr(AppI18n.rev, "lighting.custom_color_label"));
+            preset_colors: root.is_single_zone && root.kb_effect == 3
+                ? [#FFFFFF, #FF0000, #00FF00, #0000FF]
+                : [#00FFFF, #6366F1, #10B981, #EF4444, #F59E0B, #EC4899, #3B82F6, #FFFFFF];
+            cycle_colors <=> root.kb_cycle_colors;
+            color_selected(hex, c) => { root.change_color(hex, c); }
+            cycle_color_selected(i, c) => { root.set_kb_cycle_color(i, c); }
         }
     }
 }
