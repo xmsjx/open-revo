@@ -17,6 +17,7 @@ export component MainWindow inherits Window {
     in-out property <bool> busy: false;
 
     callback gpu_action(int);
+    callback gpu_refresh();
 
     property <color> c_accent: #38bdf8;
     property <color> c_ok: #10b981;
@@ -24,6 +25,10 @@ export component MainWindow inherits Window {
     property <color> c_dim: #94a3b8;
     property <string> mode_text: (root.gpu_mode == "hybrid" ? "混合" : (root.gpu_mode == "direct" ? "直连" : (root.gpu_mode == "igpu" ? "仅核显" : "未知")));
     property <color> mode_color: (root.gpu_mode == "hybrid" ? root.c_accent : (root.gpu_mode == "direct" ? root.c_warn : (root.gpu_mode == "igpu" ? root.c_ok : root.c_dim)));
+
+    init => {
+        root.gpu_refresh();
+    }
 
     WindowMoveArea {
         width: 100%;

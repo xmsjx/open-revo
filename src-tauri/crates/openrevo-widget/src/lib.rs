@@ -658,14 +658,25 @@ fn probe_dgpu_state() -> DgpuStatus {
         occupants: String::new(),
     };
 
+    let mut display_active: Option<bool> = None;
+
     #[cfg(target_os = "windows")]
     {
         if let Some(smi) = nvidia_smi_path() {
-            if let Some(name) = run_capture(&smi, &["--query-gpu=name", "--format=csv,noheader"]) {
-                if let Some(first) = name.lines().next() {
-                    let first = first.trim();
-                    if !first.is_empty() {
-                        st.model = first.to_string();
+            // 一次取「型号 + 是否正在驱动显示器」，减少进程启动次数
+            if let Some(line) = run_capture(
+                &smi,
+                &["--query-gpu=name,display_active", "--format=csv,noheader"],
+            ) {
+                if let Some(first) = line.lines().next() {
+                    let parts: Vec<&str> = first.split(',').map(|p| p.trim()).collect();
+                    if let Some(name) = parts.first() {
+                        if !name.is_empty() {
+                            st.model = name.to_string();
+                        }
+                    }
+                    if let Some(flag) = parts.get(1) {
+                        display_active = Some(flag.eq_ignore_ascii_case("Enabled"));
                     }
                 }
             }
@@ -678,6 +689,7 @@ fn probe_dgpu_state() -> DgpuStatus {
                     .lines()
                     .map(|l| l.trim().to_string())
                     .filter(|l| !l.is_empty())
+                    .take(10) // 列表太长没意义，界面也只显示几行
                     .collect();
                 st.occupants = lines.join("\n");
             }
@@ -703,6 +715,14 @@ fn probe_dgpu_state() -> DgpuStatus {
         _ => "unknown".to_string(),
     };
 
+    // NVRAM 读不到（常见于非管理员）时，用 display_active 兜底：
+    // 独显正在驱动显示器 = 直连；没有驱动显示器 = 混合
+    if st.mode == "unknown" {
+        if let Some(active) = display_active {
+            st.mode = if active { "direct".to_string() } else { "hybrid".to_string() };
+        }
+    }
+
     st
 }
 
@@ -726,6 +746,23 @@ fn spawn_plugin_tool(script: &Path, action: &str) {
 #[cfg(not(target_os = "windows"))]
 fn spawn_plugin_tool(_script: &Path, _action: &str) {}
 
+fn apply_dgpu_status(inst: &slint_interpreter::ComponentInstance, st: &DgpuStatus) {
+    let _ = inst.set_property(
+        "gpu_model",
+        slint_interpreter::Value::String(st.model.as_str().into()),
+    );
+    let _ = inst.set_property(
+        "gpu_mode",
+        slint_interpreter::Value::String(st.mode.as_str().into()),
+    );
+    let _ = inst.set_property("gpu_active", slint_interpreter::Value::Bool(st.active));
+    let _ = inst.set_property(
+        "gpu_occupants",
+        slint_interpreter::Value::String(st.occupants.as_str().into()),
+    );
+    let _ = inst.set_property("busy", slint_interpreter::Value::Bool(false));
+}
+
 /// 给 Slint 插件绑定 dGPU 静默相关回调。需要在 bind_openrevo_hardware_callbacks 之后调用。
 pub fn bind_dgpu_silence_callbacks(
     instance: &slint_interpreter::ComponentInstance,
@@ -741,23 +778,7 @@ pub fn bind_dgpu_silence_callbacks(
                 let st = probe_dgpu_state();
                 let _ = slint::invoke_from_event_loop(move || {
                     if let Some(inst) = weak.upgrade() {
-                        let _ = inst.set_property(
-                            "gpu_model",
-                            slint_interpreter::Value::String(st.model.as_str().into()),
-                        );
-                        let _ = inst.set_property(
-                            "gpu_mode",
-                            slint_interpreter::Value::String(st.mode.as_str().into()),
-                        );
-                        let _ = inst.set_property(
-                            "gpu_active",
-                            slint_interpreter::Value::Bool(st.active),
-                        );
-                        let _ = inst.set_property(
-                            "gpu_occupants",
-                            slint_interpreter::Value::String(st.occupants.as_str().into()),
-                        );
-                        let _ = inst.set_property("busy", slint_interpreter::Value::Bool(false));
+                        apply_dgpu_status(&inst, &st);
                     }
                 });
             });
@@ -813,6 +834,18 @@ pub fn bind_dgpu_silence_callbacks(
             slint_interpreter::Value::Bool(true)
         },
     );
+
+    // 初次刷新：插件的 init 回调在 def.create() 时就跑了，那时回调还没绑定，
+    // 所以这里补一次，避免界面一直停在默认文案（"未检测到独立显卡"）。
+    let weak_init = instance.as_weak();
+    std::thread::spawn(move || {
+        let st = probe_dgpu_state();
+        let _ = slint::invoke_from_event_loop(move || {
+            if let Some(inst) = weak_init.upgrade() {
+                apply_dgpu_status(&inst, &st);
+            }
+        });
+    });
 }
 
 pub fn bind_openrevo_hardware_callbacks(instance: &slint_interpreter::ComponentInstance) {
