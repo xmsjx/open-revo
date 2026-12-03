@@ -4,6 +4,7 @@ import { AppI18n } from "../../i18n.slint";
 export component KeyboardControlsBar inherits Rectangle {
     in property <bool> is_single_color: false;
     in property <bool> is_single_zone: false;
+    in property <int> kb_effect: 1;
     in property <bool> is_four_zone: false;
     in-out property <int> kb_direction: 0; // 0: Right, 1: Left, 2: Up, 3: Down
     in-out property <int> kb_brightness: 3; // 0..4
@@ -24,7 +25,7 @@ export component KeyboardControlsBar inherits Rectangle {
         padding-left: 14px;
         padding-right: 14px;
         spacing: 16px;
-        alignment: (root.is_single_color || root.is_single_zone) ? center : space-between;
+        alignment: (root.is_single_color || (root.is_single_zone && root.kb_effect != 4)) ? center : space-between;
 
         // Left: Flow Directions (-> <- ↑ ↓) - Only for multi-direction RGB
         if !root.is_single_color && !root.is_single_zone : VerticalLayout {
@@ -218,8 +219,8 @@ export component KeyboardControlsBar inherits Rectangle {
             }
         }
 
-        // Right: Speed Slider (Hidden for single color or single zone)
-        if !root.is_single_color && !root.is_single_zone : VerticalLayout {
+        // Right: Speed Slider (single color 无速度；单区只有六色轮换需要速度)
+        if !root.is_single_color && (!root.is_single_zone || root.kb_effect == 4) : VerticalLayout {
             width: 210px;
             alignment: center;
             spacing: 4px;

@@ -1,3 +1,4 @@
+import { LineEdit } from "std-widgets.slint";
 import { AppTheme } from "../../theme.slint";
 import { AppI18n } from "../../i18n.slint";
 
@@ -180,21 +181,20 @@ export component GpuBoostCard inherits Rectangle {
                         }
                     }
 
-                    // Value Display
-                    Rectangle {
-                        width: 76px;
+                    // Value Input (可直接输入，回车/失焦提交)
+                    LineEdit {
+                        width: 86px;
                         height: 26px;
-                        border-radius: 4px;
-                        background: AppTheme.surface_sunken;
-                        border-width: 1px;
-                        border-color: AppTheme.border_subtle;
-                        Text {
-                            text: "+" + root.oc_core_mhz + " MHz";
-                            font-size: 11px;
-                            font-weight: 700;
-                            color: #38bdf8;
-                            horizontal-alignment: center;
-                            vertical-alignment: center;
+                        text: "+" + root.oc_core_mhz;
+                        horizontal-alignment: center;
+                        font-size: 11px;
+                        accepted(t) => {
+                            let v = Math.round(Math.clamp(t.to-float(), 0, 250));
+                            root.oc_core_mhz = v;
+                            root.change_oc_core(v);
+                        }
+                        edited(t) => {
+                            if (t == "") { root.oc_core_mhz = 0; }
                         }
                     }
 
@@ -281,21 +281,20 @@ export component GpuBoostCard inherits Rectangle {
                         }
                     }
 
-                    // Value Display
-                    Rectangle {
-                        width: 76px;
+                    // Value Input (可直接输入，回车/失焦提交)
+                    LineEdit {
+                        width: 86px;
                         height: 26px;
-                        border-radius: 4px;
-                        background: AppTheme.surface_sunken;
-                        border-width: 1px;
-                        border-color: AppTheme.border_subtle;
-                        Text {
-                            text: "+" + root.oc_mem_mhz + " MHz";
-                            font-size: 11px;
-                            font-weight: 700;
-                            color: #38bdf8;
-                            horizontal-alignment: center;
-                            vertical-alignment: center;
+                        text: "+" + root.oc_mem_mhz;
+                        horizontal-alignment: center;
+                        font-size: 11px;
+                        accepted(t) => {
+                            let v = Math.round(Math.clamp(t.to-float(), 0, 1000));
+                            root.oc_mem_mhz = v;
+                            root.change_oc_mem(v);
+                        }
+                        edited(t) => {
+                            if (t == "") { root.oc_mem_mhz = 0; }
                         }
                     }
 
