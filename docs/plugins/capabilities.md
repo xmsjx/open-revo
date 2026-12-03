@@ -314,3 +314,25 @@ type ShortcutAction =
 - 上一页：[插件清单权威规范](manifest-reference.md)
 - 下一页：[自适应遥测与动态心跳总线](telemetry.md)
 - 返回目录：[插件与扩展导览](README.md)
+
+## 16. 独显静默 (dGPU Silence)
+
+面向 **Slint 插件**的显卡静默能力（WebView2 侧仍用 `invoke('set_gpu_mode')` 做 MUX 切换，两者不是一回事）。
+
+| 接口 | 类型 | 说明 |
+|---|---|---|
+| `gpu_refresh()` | callback | 刷新状态到下列属性 |
+| `gpu_action(int)` | callback | `0`=静默（禁用驱动、不断电、不结束进程）；`1`=强制静默（结束占用后禁用）；`2`=恢复 |
+| `gpu_model` | string | 显卡型号 |
+| `gpu_mode` | string | `hybrid` / `direct` / `igpu` / `unknown` |
+| `gpu_active` | bool | 当前是否有程序在使用独显 |
+| `gpu_occupants` | string | 每行一个占用程序 |
+| `busy` | bool | 动作执行中 |
+
+使用前提：
+
+1. 插件目录下带 `tools/dgpu-tool.ps1`，支持 `-Action Silence|ForceSilence|Restore`
+2. 宿主以提权方式调用该脚本（`Start-Process -Verb RunAs`）
+3. 插件只传 `0/1/2`，宿主按白名单映射到动作名，不接受任意字符串拼接
+
+参考实现：`plugins_sample/slint/dgpu-silence/`；回调实现见 `openrevo-widget::bind_dgpu_silence_callbacks`。

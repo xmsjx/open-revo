@@ -1,0 +1,27 @@
+{
+  "id": "dgpu-silence",
+  "name": "独显静默",
+  "version": "1.0.0",
+  "author": "OpenRevo Community",
+  "description": "查看独显型号与当前显卡模式，一键静默独显（禁用驱动、不断电）、强制静默（结束占用进程）或恢复独显。不依赖固件热切能力。",
+  "type": "app",
+  "tab": {
+    "type": "slint",
+    "entry": "ui/main.slint",
+    "title": "独显静默"
+  },
+  "widget": {
+    "type": "slint",
+    "entry": "ui/widget.slint",
+    "title": "独显状态",
+    "window": {
+      "width": 320,
+      "height": 96,
+      "resizable": false,
+      "decorations": false,
+      "transparent": true,
+      "always_on_top": true,
+      "skip_taskbar": true
+    }
+  }
+}

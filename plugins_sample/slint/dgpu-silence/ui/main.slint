@@ -1,0 +1,333 @@
+// 独显静默 · 主面板（Slint 原生标签页）
+// 宿主注入：gpu_model / gpu_mode / gpu_active / gpu_occupants / busy / status_text
+// 宿主绑定：gpu_action(int) 0=静默 1=强制静默 2=恢复；gpu_refresh()
+//
+// 版式对齐 OpenRevo 其他页面：整页铺满、上下留 16px、区块用全宽卡片（圆角 8/边框），
+// 不再套一层带边框的外壳把自己缩成"浮窗"。
+
+export component DgpuSilenceApp inherits Window {
+    title: "独显静默";
+    width: 900px;
+    height: 420px;
+    background: transparent;
+    default-font-family: "Segoe UI, Microsoft YaHei, sans-serif";
+    default-font-size: 12px;
+
+    in-out property <string> gpu_model: "未检测到独立显卡";
+    in-out property <string> gpu_mode: "unknown";
+    in-out property <bool> gpu_active: false;
+    in-out property <string> gpu_occupants: "";
+    in-out property <bool> busy: false;
+    in-out property <string> status_text: "";
+    in-out property <bool> show_occupants: false;
+
+    callback gpu_action(int);
+    callback gpu_refresh();
+
+    property <color> c_accent: #38bdf8;
+    property <color> c_ok: #10b981;
+    property <color> c_warn: #f59e0b;
+    property <color> c_danger: #f43f5e;
+    property <color> c_text: #f1f5f9;
+    property <color> c_dim: #94a3b8;
+    property <color> c_border: #334155;
+    property <color> c_surface: #11151d;
+
+    property <string> mode_text: (root.gpu_mode == "hybrid" ? "混合模式" : (root.gpu_mode == "direct" ? "独显直连" : (root.gpu_mode == "igpu" ? "仅核显" : "未知")));
+    property <color> mode_color: (root.gpu_mode == "hybrid" ? root.c_accent : (root.gpu_mode == "direct" ? root.c_warn : (root.gpu_mode == "igpu" ? root.c_ok : root.c_dim)));
+
+    VerticalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        padding-top: 14px;
+        padding-bottom: 12px;
+        spacing: 12px;
+
+        // ==================== 区块 1：显卡信息 ====================
+        Rectangle {
+            height: 76px;
+            border-radius: 8px;
+            border-width: 1px;
+            border-color: root.c_border;
+            background: root.c_surface;
+
+            HorizontalLayout {
+                padding-left: 16px;
+                padding-right: 16px;
+                spacing: 16px;
+                alignment: space-between;
+
+                // 型号
+                HorizontalLayout {
+                    spacing: 10px;
+                    alignment: start;
+                    Rectangle {
+                        width: 3px;
+                        height: 34px;
+                        border-radius: 2px;
+                        background: root.mode_color;
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: 3px;
+                        Text {
+                            text: root.gpu_model;
+                            font-size: 14px;
+                            font-weight: 700;
+                            color: root.c_text;
+                            overflow: elide;
+                        }
+                        Text {
+                            text: "独立显卡";
+                            font-size: 10px;
+                            color: #64748b;
+                        }
+                    }
+                }
+
+                // 模式
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 3px;
+                    Text {
+                        text: "显卡模式";
+                        font-size: 10px;
+                        color: #64748b;
+                        horizontal-alignment: center;
+                    }
+                    Rectangle {
+                        height: 24px;
+                        border-radius: 6px;
+                        background: #0f172a;
+                        border-width: 1px;
+                        border-color: root.mode_color;
+                        HorizontalLayout {
+                            padding-left: 10px;
+                            padding-right: 10px;
+                            alignment: center;
+                            spacing: 6px;
+                            Rectangle {
+                                width: 6px;
+                                height: 6px;
+                                border-radius: 3px;
+                                background: root.mode_color;
+                            }
+                            Text {
+                                text: root.mode_text;
+                                font-size: 11px;
+                                font-weight: 600;
+                                color: root.mode_color;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                }
+
+                // 活动状态（点击展开/收起占用）
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 3px;
+                    Text {
+                        text: "独显活动";
+                        font-size: 10px;
+                        color: #64748b;
+                        horizontal-alignment: center;
+                    }
+                    Rectangle {
+                        height: 24px;
+                        border-radius: 6px;
+                        background: act.has-hover ? #172033 : #0f172a;
+                        border-width: 1px;
+                        border-color: root.gpu_active ? root.c_accent : root.c_border;
+                        act := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => {
+                                root.show_occupants = !root.show_occupants;
+                                root.gpu_refresh();
+                            }
+                        }
+                        HorizontalLayout {
+                            padding-left: 10px;
+                            padding-right: 10px;
+                            alignment: center;
+                            spacing: 6px;
+                            Rectangle {
+                                width: 6px;
+                                height: 6px;
+                                border-radius: 3px;
+                                background: root.gpu_active ? root.c_accent : #475569;
+                            }
+                            Text {
+                                text: root.gpu_active ? "使用中" : "空闲";
+                                font-size: 11px;
+                                font-weight: 600;
+                                color: root.gpu_active ? root.c_accent : root.c_dim;
+                                vertical-alignment: center;
+                            }
+                            Text {
+                                text: root.show_occupants ? "收起" : "查看占用";
+                                font-size: 10px;
+                                color: #64748b;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // ==================== 区块 2：三个动作 ====================
+        HorizontalLayout {
+            height: 40px;
+            spacing: 10px;
+
+            // 静默（默认）
+            Rectangle {
+                horizontal-stretch: 1;
+                border-radius: 8px;
+                background: b1.pressed ? #075985 : (b1.has-hover ? #0284c7 : #0369a1);
+                border-width: 1px;
+                border-color: root.c_accent;
+                b1 := TouchArea {
+                    mouse-cursor: pointer;
+                    enabled: !root.busy;
+                    clicked => { root.gpu_action(0); }
+                }
+                Text {
+                    text: "静默独显";
+                    font-size: 13px;
+                    font-weight: 700;
+                    color: #ffffff;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+
+            // 强制静默
+            Rectangle {
+                horizontal-stretch: 1;
+                border-radius: 8px;
+                background: b2.has-hover ? #2a1220 : #1a0f16;
+                border-width: 1px;
+                border-color: root.c_danger;
+                b2 := TouchArea {
+                    mouse-cursor: pointer;
+                    enabled: !root.busy;
+                    clicked => { root.gpu_action(1); }
+                }
+                Text {
+                    text: "强制静默独显";
+                    font-size: 13px;
+                    font-weight: 600;
+                    color: root.c_danger;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+
+            // 恢复
+            Rectangle {
+                horizontal-stretch: 1;
+                border-radius: 8px;
+                background: b3.has-hover ? #1e293b : #161b24;
+                border-width: 1px;
+                border-color: #475569;
+                b3 := TouchArea {
+                    mouse-cursor: pointer;
+                    enabled: !root.busy;
+                    clicked => { root.gpu_action(2); }
+                }
+                Text {
+                    text: "恢复独显";
+                    font-size: 13px;
+                    font-weight: 600;
+                    color: #cbd5e1;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+        }
+
+        // ==================== 区块 3：占用列表 / 说明（占满剩余高度）====================
+        Rectangle {
+            vertical-stretch: 1;
+            border-radius: 8px;
+            border-width: 1px;
+            border-color: root.c_border;
+            background: #0d1117;
+
+            VerticalLayout {
+                padding: 12px;
+                spacing: 6px;
+
+                HorizontalLayout {
+                    height: 14px;
+                    alignment: space-between;
+                    Text {
+                        text: root.show_occupants ? "正在使用独显的程序" : "占用情况";
+                        font-size: 10.5px;
+                        font-weight: 700;
+                        color: root.c_dim;
+                        vertical-alignment: center;
+                    }
+                    Text {
+                        text: root.show_occupants ? "" : "点击右上角「查看占用」展开";
+                        font-size: 9.5px;
+                        color: #475569;
+                        vertical-alignment: center;
+                    }
+                }
+
+                if root.show_occupants : Text {
+                    text: root.gpu_occupants != "" ? root.gpu_occupants : "当前没有程序占用独显";
+                    font-size: 10.5px;
+                    color: root.gpu_occupants != "" ? #cbd5e1 : root.c_ok;
+                    wrap: word-wrap;
+                    overflow: elide;
+                    vertical-stretch: 1;
+                }
+
+                if !root.show_occupants : VerticalLayout {
+                    vertical-stretch: 1;
+                    alignment: center;
+                    spacing: 4px;
+                    Text {
+                        text: "静默后独显驱动停用，程序无法再使用它；恢复即重新启用";
+                        font-size: 10px;
+                        color: #475569;
+                        horizontal-alignment: center;
+                    }
+                    Text {
+                        text: "静默不断电、不结束进程；强制静默会结束占用独显的程序";
+                        font-size: 10px;
+                        color: #334155;
+                        horizontal-alignment: center;
+                    }
+                }
+            }
+        }
+
+        // ==================== 底部状态行 ====================
+        HorizontalLayout {
+            height: 14px;
+            alignment: space-between;
+            Text {
+                text: root.busy ? "正在执行…" : (root.status_text != "" ? root.status_text : "就绪");
+                font-size: 10px;
+                color: root.busy ? root.c_warn : #64748b;
+                overflow: elide;
+                vertical-alignment: center;
+            }
+            Text {
+                text: root.show_occupants ? "点击「收起」隐藏列表" : "";
+                font-size: 10px;
+                color: #475569;
+                vertical-alignment: center;
+            }
+        }
+    }
+
+    init => {
+        root.gpu_refresh();
+    }
+}

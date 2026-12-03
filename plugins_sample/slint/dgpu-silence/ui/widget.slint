@@ -1,0 +1,126 @@
+// 独显静默 · 桌面挂件（Slint 原生常驻小窗）
+// 宿主注入：gpu_model / gpu_mode / gpu_active；回调：gpu_action(int)
+
+export component MainWindow inherits Window {
+    title: "独显状态";
+    no-frame: true;
+    always-on-top: true;
+    background: transparent;
+    width: 320px;
+    height: 96px;
+    default-font-family: "Segoe UI, Microsoft YaHei, sans-serif";
+    default-font-size: 12px;
+
+    in-out property <string> gpu_model: "未检测到独显";
+    in-out property <string> gpu_mode: "unknown";
+    in-out property <bool> gpu_active: false;
+    in-out property <bool> busy: false;
+
+    callback gpu_action(int);
+    callback gpu_refresh();
+
+    property <color> c_accent: #38bdf8;
+    property <color> c_ok: #10b981;
+    property <color> c_warn: #f59e0b;
+    property <color> c_dim: #94a3b8;
+    property <string> mode_text: (root.gpu_mode == "hybrid" ? "混合" : (root.gpu_mode == "direct" ? "直连" : (root.gpu_mode == "igpu" ? "仅核显" : "未知")));
+    property <color> mode_color: (root.gpu_mode == "hybrid" ? root.c_accent : (root.gpu_mode == "direct" ? root.c_warn : (root.gpu_mode == "igpu" ? root.c_ok : root.c_dim)));
+
+    init => {
+        root.gpu_refresh();
+    }
+
+    WindowMoveArea {
+        width: 100%;
+        height: 100%;
+    }
+
+    Rectangle {
+        border-radius: 12px;
+        border-width: 1px;
+        border-color: #334155;
+        background: #0f131aee;
+
+        VerticalLayout {
+            padding: 10px;
+            spacing: 6px;
+
+            HorizontalLayout {
+                alignment: space-between;
+                spacing: 8px;
+
+                Text {
+                    text: root.gpu_model;
+                    font-size: 11.5px;
+                    font-weight: 700;
+                    color: #f1f5f9;
+                    overflow: elide;
+                    vertical-alignment: center;
+                }
+
+                Rectangle {
+                    height: 18px;
+                    border-radius: 4px;
+                    background: #0f172a;
+                    border-width: 1px;
+                    border-color: root.mode_color;
+                    Text {
+                        text: root.mode_text;
+                        font-size: 9.5px;
+                        font-weight: 600;
+                        color: root.mode_color;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                spacing: 6px;
+                height: 28px;
+
+                Rectangle {
+                    horizontal-stretch: 1;
+                    border-radius: 6px;
+                    background: btn.pressed ? #075985 : (btn.has-hover ? #0284c7 : #0369a1);
+                    border-width: 1px;
+                    border-color: root.c_accent;
+                    btn := TouchArea {
+                        mouse-cursor: pointer;
+                        enabled: !root.busy;
+                        clicked => { root.gpu_action(0); }
+                    }
+                    Text {
+                        text: root.busy ? "执行中…" : (root.gpu_active ? "静默（有占用）" : "静默独显");
+                        font-size: 10.5px;
+                        font-weight: 600;
+                        color: #ffffff;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+
+                Rectangle {
+                    width: 64px;
+                    border-radius: 6px;
+                    background: rst.has-hover ? #1e293b : #161b24;
+                    border-width: 1px;
+                    border-color: #475569;
+                    rst := TouchArea {
+                        mouse-cursor: pointer;
+                        enabled: !root.busy;
+                        clicked => { root.gpu_action(2); }
+                    }
+                    Text {
+                        text: "恢复";
+                        font-size: 10.5px;
+                        font-weight: 600;
+                        color: #cbd5e1;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+        }
+    }
+}
