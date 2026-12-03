@@ -457,11 +457,16 @@ pub fn sync_slint_power_state() {
     if let Some(app) = app_opt {
         let ec_state: tauri::State<crate::driver::ec_bridge::SharedEcBridge> = app.state();
         let info = crate::commands::power_cmd::read_power_settings(ec_state.inner());
+        let power_input = crate::system::power::battery_input::read_power_input();
+        let (sleep_source, sleep_values) = resolve_sleep_guard_values(&cfg, info.is_ac_online);
         send_slint_ipc_message(serde_json::json!({
             "action": "sync_power_settings",
             "power_mode": cfg.power_mode,
             "battery_percent": info.battery_percent,
             "is_ac_online": info.is_ac_online,
+            "adapter_text": power_input.adapter_text(),
+            "charge_power_text": charge_power_text(&power_input),
+            "battery_cycle_count": power_input.battery_cycle_count.unwrap_or(0),
             "is_dc_online": crate::commands::power_cmd::is_dc_round_plugged_in(),
             "is_thin_and_light": crate::commands::power_cmd::is_thin_and_light_or_pure_igpu(),
             "unlock_battery_limit": cfg.unlock_battery_power_limit,
@@ -471,12 +476,13 @@ pub fn sync_slint_power_state() {
             "ac_recovery_enabled": info.ac_recovery_enabled,
             "high_perf_scheme": info.high_perf_scheme,
             "sleep_guard_enabled": info.sleep_guard_enabled,
-            "sleep_disconnect_net": info.sleep_disconnect_net,
-            "sleep_block_away": info.sleep_block_away,
-            "sleep_ignore_sysreq": info.sleep_ignore_sysreq,
-            "sleep_disable_wake_timers": info.sleep_disable_wake_timers,
-            "sleep_deep_sleep": info.sleep_deep_sleep,
-            "sleep_hibernate_30m": info.sleep_hibernate_30m,
+            "sleep_guard_source": sleep_source,
+            "sleep_disconnect_net": sleep_values[0],
+            "sleep_block_away": sleep_values[1],
+            "sleep_ignore_sysreq": sleep_values[2],
+            "sleep_disable_wake_timers": sleep_values[3],
+            "sleep_deep_sleep": sleep_values[4],
+            "sleep_hibernate_30m": sleep_values[5],
             "sleep_auto_office": info.sleep_auto_office,
             "turbo_submode_supported": crate::system::power::turbo_submode::is_supported(),
             "turbo_silent": cfg.turbo_silent,
@@ -485,6 +491,8 @@ pub fn sync_slint_power_state() {
     } else {
         let cfg = crate::system::config::load_config();
         let (percent, is_ac, _) = crate::commands::power_cmd::get_live_power_status();
+        let power_input = crate::system::power::battery_input::read_power_input();
+        let (sleep_source, sleep_values) = resolve_sleep_guard_values(&cfg, is_ac);
         let mode = if cfg.battery_limit >= 95 {
             "long_life"
         } else if cfg.battery_limit <= 65 {
@@ -497,6 +505,9 @@ pub fn sync_slint_power_state() {
             "power_mode": cfg.power_mode,
             "battery_percent": percent,
             "is_ac_online": is_ac,
+            "adapter_text": power_input.adapter_text(),
+            "charge_power_text": charge_power_text(&power_input),
+            "battery_cycle_count": power_input.battery_cycle_count.unwrap_or(0),
             "is_dc_online": crate::commands::power_cmd::is_dc_round_plugged_in(),
             "is_thin_and_light": crate::commands::power_cmd::is_thin_and_light_or_pure_igpu(),
             "unlock_battery_limit": cfg.unlock_battery_power_limit,
@@ -506,12 +517,13 @@ pub fn sync_slint_power_state() {
             "ac_recovery_enabled": cfg.ac_recovery_enabled,
             "high_perf_scheme": cfg.high_perf_scheme,
             "sleep_guard_enabled": cfg.sleep_guard_enabled,
-            "sleep_disconnect_net": cfg.sleep_disconnect_net,
-            "sleep_block_away": cfg.sleep_block_away,
-            "sleep_ignore_sysreq": cfg.sleep_ignore_sysreq,
-            "sleep_disable_wake_timers": cfg.sleep_disable_wake_timers,
-            "sleep_deep_sleep": cfg.sleep_deep_sleep,
-            "sleep_hibernate_30m": cfg.sleep_hibernate_30m,
+            "sleep_guard_source": sleep_source,
+            "sleep_disconnect_net": sleep_values[0],
+            "sleep_block_away": sleep_values[1],
+            "sleep_ignore_sysreq": sleep_values[2],
+            "sleep_disable_wake_timers": sleep_values[3],
+            "sleep_deep_sleep": sleep_values[4],
+            "sleep_hibernate_30m": sleep_values[5],
             "sleep_auto_office": cfg.sleep_auto_office,
             "turbo_submode_supported": crate::system::power::turbo_submode::is_supported(),
             "turbo_silent": cfg.turbo_silent,
@@ -636,6 +648,12 @@ pub fn sync_slint_lighting_state() {
         "hardware_type": hw.hardware_type,
         "is_four_zone": is_four_zone,
         "is_single_zone": is_single_zone,
+        // 单区走 EC 8 档节拍表，其余（4区/逐键）仍是 5 档；上限由后端给，界面不写死
+        "kb_speed_max": if is_single_zone {
+            crate::driver::lighting::ec_cycle_speed_levels() as i32 - 1
+        } else {
+            4
+        },
         "is_single_color": is_single_color,
     }));
 
@@ -1096,4 +1114,37 @@ pub fn sync_slint_power_targets(power_mode: u8) {
         "tgp_target": tgp,
         "power_target_text": text,
     }));
+}
+
+/// 充放电功率文案：正值为充电、负值为放电，|功率| < 0.3W 视为无有效读数。
+/// 文案在后端出，界面只负责显示，避免各处重复拼词。
+fn charge_power_text(info: &crate::system::power::battery_input::PowerInputInfo) -> String {
+    match info.battery_rate_watts {
+        Some(raw) => {
+            let watts = (raw.abs() * 10.0).round() / 10.0;
+            if watts < 0.3 {
+                String::new()
+            } else if raw > 0.0 {
+                format!("充电 {:.1} W", watts)
+            } else {
+                format!("放电 {:.1} W", watts)
+            }
+        }
+        None => String::new(),
+    }
+}
+
+/// 解析当前查看的睡眠策略来源（空值按当前供电），并取出该来源的六项真实状态
+fn resolve_sleep_guard_values(
+    cfg: &crate::system::config::AppConfig,
+    is_ac_now: bool,
+) -> (String, [bool; 6]) {
+    let state = crate::commands::power_cmd::query_sleep_guard_state();
+    let is_ac = match cfg.sleep_guard_source.to_ascii_lowercase().as_str() {
+        "ac" => true,
+        "dc" => false,
+        _ => is_ac_now,
+    };
+    let source = if is_ac { "ac" } else { "dc" }.to_string();
+    (source, *state.for_source(is_ac))
 }

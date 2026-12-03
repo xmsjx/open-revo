@@ -47,6 +47,10 @@ export component MainWindow inherits Window {
     in-out property <string> kbd_color_name: AppI18n.tr(AppI18n.rev, "shell.custom");
     in-out property <color> kbd_color_preview: #f43f5e;
     in-out property <int> battery_limit: 60;    // 60, 80, 100
+    // 供电输入信息（后端算好的文案）
+    in-out property <string> adapter_text: "";
+    in-out property <string> charge_power_text: "";
+    in-out property <int> battery_cycle_count: 0;
     in-out property <bool> is_ac_online: true;
     in-out property <bool> is_dc_online: true;
     in-out property <bool> is_thin_and_light: false;
@@ -56,6 +60,7 @@ export component MainWindow inherits Window {
     in-out property <bool> ac_recovery_enabled: false;
     in-out property <bool> high_perf_scheme: true;
     in-out property <bool> sleep_guard_enabled: false;
+    in-out property <string> sleep_guard_source: "ac";
     in-out property <bool> sleep_disconnect_net: false;
     in-out property <bool> sleep_block_away: false;
     in-out property <bool> sleep_ignore_sysreq: false;
@@ -459,6 +464,7 @@ export component MainWindow inherits Window {
     in-out property <int> kb_direction: 0;
     in-out property <int> kb_brightness: 3;
     in-out property <int> kb_speed: 2;
+    in-out property <int> kb_speed_max: 4;
     in-out property <string> kb_color_hex: "#6366F1";
     in-out property <color> kb_color: #6366f1;
 
@@ -619,8 +625,8 @@ export component MainWindow inherits Window {
     callback close_clicked();
 
     callback toggle_sleep_auto_office();
-    callback toggle_master_sleep_guard();
     callback toggle_sleep_guard_option(string);
+    callback select_sleep_guard_source(string);
     callback toggle_power_option(string);
     callback select_battery_mode(string);
 
@@ -873,6 +879,9 @@ export component MainWindow inherits Window {
         is_ac_online: root.is_ac_online;
         battery_mode: root.battery_mode;
         battery_limit: root.battery_limit;
+        adapter_text: root.adapter_text;
+        charge_power_text: root.charge_power_text;
+        battery_cycle_count: root.battery_cycle_count;
         usb_charge_enabled: root.usb_charge_enabled;
         ac_recovery_enabled: root.ac_recovery_enabled;
         high_perf_scheme: root.high_perf_scheme;
@@ -883,11 +892,12 @@ export component MainWindow inherits Window {
         sleep_disable_wake_timers: root.sleep_disable_wake_timers;
         sleep_deep_sleep: root.sleep_deep_sleep;
         sleep_hibernate_30m: root.sleep_hibernate_30m;
+        sleep_guard_source: root.sleep_guard_source;
         sleep_auto_office: root.sleep_auto_office;
 
         toggle_sleep_auto_office => { root.toggle_sleep_auto_office(); }
-        toggle_master_sleep_guard => { root.toggle_master_sleep_guard(); }
         toggle_sleep_guard_option(opt) => { root.toggle_sleep_guard_option(opt); }
+        select_sleep_guard_source(src) => { root.select_sleep_guard_source(src); }
         toggle_power_option(opt) => { root.toggle_power_option(opt); }
         select_battery_mode(m) => { root.select_battery_mode(m); }
 
@@ -1150,6 +1160,7 @@ export component MainWindow inherits Window {
         kb_direction <=> root.kb_direction;
         kb_brightness <=> root.kb_brightness;
         kb_speed <=> root.kb_speed;
+        kb_speed_max: root.kb_speed_max;
         kb_color_hex <=> root.kb_color_hex;
         kb_color <=> root.kb_color;
         custom_scripts: root.custom_scripts;
